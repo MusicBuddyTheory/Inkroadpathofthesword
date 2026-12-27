@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Ink Road: Path of the Sword</title>
+<meta name="claude:search" content="A playable 3D samurai action-adventure in an ink-wash style. Explore a feudal Japanese town as Musashi, talk to townsfolk and duel five rivals with dodges, parries and finishers.">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<link href="https://fonts.googleapis.com/css2?family=Shippori+Mincho:wght@500;800&display=swap" rel="stylesheet">
+
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<svg id="grain" width="100%" height="100%"><filter id="n"><feTurbulence baseFrequency=".8" numOctaves="2"/><feColorMatrix type="saturate" values="0"/></filter><rect width="100%" height="100%" filter="url(#n)"/></svg>
+<div id="tags"></div>
+<div class="p" id="bars">Health<div class="bar"><i id="hp"></i></div>Spirit<div class="bar"><i id="sp"></i></div>Stamina<div class="bar"><i id="st" style="background:#56713f"></i></div></div>
+<div class="p" id="keys"></div><div class="p" id="score"></div><div class="p" id="comp"></div><div class="p" id="msg"></div>
+<div id="dlg"></div>
+<div id="title"><h1>Ink Road<br>Path of the Sword</h1><p>Six swordsmen stand between you and your name.<br>Keyboard and mouse, or an Xbox-style controller.</p><button id="go">Begin</button></div>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"}}</script>
+<script type="module">
+import * as THREE from 'three';
+import {EffectComposer} from 'three/addons/postprocessing/EffectComposer.js';
+import {RenderPass} from 'three/addons/postprocessing/RenderPass.js';
+import {UnrealBloomPass} from 'three/addons/postprocessing/UnrealBloomPass.js';
+import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
+import {clone as cloneSkinned} from 'three/addons/utils/SkeletonUtils.js';
+import {ShaderPass} from 'three/addons/postprocessing/ShaderPass.js';
+import {OutputPass} from 'three/addons/postprocessing/OutputPass.js';
+THREE.ColorManagement.enabled=false;
+Object.assign(window,{THREE,EffectComposer,RenderPass,UnrealBloomPass,GLTFLoader,cloneSkinned,ShaderPass,OutputPass});
+// Load the game files in order; they share one global scope.
+for(const name of ['world', 'rig', 'gameplay', 'characterBuilder', 'swordEraSystem', 'main']){
+  await new Promise((ok,fail)=>{const s=document.createElement('script');s.src='js/'+name+'.js';s.onload=ok;s.onerror=()=>fail(new Error('Missing js/'+name+'.js'));document.body.append(s)});
+}
+</script>
+</body>
+</html>
