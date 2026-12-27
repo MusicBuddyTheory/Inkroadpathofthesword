@@ -17,6 +17,16 @@
 <div id="dlg"></div>
 <div id="title"><h1>Ink Road<br>Path of the Sword</h1><p>Six swordsmen stand between you and your name.<br>Keyboard and mouse, or an Xbox-style controller.</p><button id="go">Begin</button></div>
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"}}</script>
+<div id="touch" aria-label="Touch controls">
+  <div id="stick"><i></i></div>
+  <div id="pad">
+    <button data-zoom="190">Zoom −</button><button data-zoom="-190">Zoom +</button><button data-key="KeyB">Wardrobe</button>
+    <button data-key="KeyZ">Sense</button><button data-key="KeyC">Meditate</button><button data-key="KeyG">Weapons</button>
+    <button data-key="KeyE">Talk</button><button data-key="KeyF">Duel</button><button data-key="KeyX">Grab</button>
+    <button data-key="KeyT">Stance</button><button data-key="KeyQ">Focus</button><button data-key="Space">Jump<br>Dodge</button>
+    <button data-key="ShiftLeft">Sprint<br>Parry</button><button class="wide" data-attack>Slash</button>
+  </div>
+</div>
 <script type="module">
 import * as THREE from 'three';
 import {EffectComposer} from 'three/addons/postprocessing/EffectComposer.js';
@@ -29,7 +39,7 @@ import {OutputPass} from 'three/addons/postprocessing/OutputPass.js';
 THREE.ColorManagement.enabled=false;
 Object.assign(window,{THREE,EffectComposer,RenderPass,UnrealBloomPass,GLTFLoader,cloneSkinned,ShaderPass,OutputPass});
 // Load the game files in order; they share one global scope.
-for(const name of ['world', 'rig', 'gameplay', 'characterBuilder', 'swordEraSystem', 'main']){
+for(const name of ['world', 'rig', 'gameplay', 'characterBuilder', 'swordEraSystem', 'main', 'touchControls']){
   await new Promise((ok,fail)=>{const s=document.createElement('script');s.src='js/'+name+'.js';s.onload=ok;s.onerror=()=>fail(new Error('Missing js/'+name+'.js'));document.body.append(s)});
 }
 </script>
