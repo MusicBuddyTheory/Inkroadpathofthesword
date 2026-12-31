@@ -578,6 +578,13 @@ body.barber-on #bb-cam{display:flex}
 }
 @media(min-width:1021px){#bb-cam .bb-hint{display:inline-block}}
 </style>
+<!-- add-on: one readable mincho for the HUD and text, brush lettering kept for the big titles -->
+<link href="https://fonts.googleapis.com/css2?family=Shippori+Mincho+B1:wght@600;800&family=Yuji+Syuku&display=swap" rel="stylesheet">
+<style>
+html body :is(*,#_#_){font-family:'Shippori Mincho B1','Shippori Mincho',serif!important;text-rendering:optimizeLegibility}
+html body :is(h1,h1 *,#banner .title,#msg,#_#_){font-family:'Yuji Syuku','Shippori Mincho B1',serif!important}
+canvas,img{-webkit-user-drag:none;-webkit-touch-callout:none;user-select:none}
+</style>
 </head>
 <body>
 <svg id="grain" width="100%" height="100%"><filter id="n"><feTurbulence baseFrequency=".8" numOctaves="2"/><feColorMatrix type="saturate" values="0"/></filter><rect width="100%" height="100%" filter="url(#n)"/></svg>
@@ -3292,7 +3299,7 @@ swing=function(dt){
    for(let i=solids.length-1;i>=0;i--){const q=solids[i];if(q.h<50||q.w>.75||q.d>.75)continue;
      for(let k=0;k<hiddenSpots.length;k+=2){if(Math.abs(hiddenSpots[k]-q.x)<.32&&Math.abs(hiddenSpots[k+1]-q.z)<.32){solids.splice(i,1);break;}}}}
   // hide the old merged boulder walls (huge stone blobs crowding the roads and title vista)
-  scene.children.forEach(o=>{if(!o.isMesh||o.isInstancedMesh||!o.material)return;const m=o.material,rockMat=(m===stone)||(m.type==='MeshStandardMaterial'&&m.map&&m.color&&m.color.getHex()===0xffffff);if(!rockMat)return;o.geometry.computeBoundingBox();const b=o.geometry.boundingBox;if(b&&(b.max.x-b.min.x)>15&&(b.max.y-b.min.y)>4&&(b.max.x-b.min.x)<130)o.visible=false;});
+  scene.children.forEach(o=>{if(!o.isMesh||o.isInstancedMesh||!o.material)return;const m=o.material,rockMat=(m===stone)||(m.type==='MeshStandardMaterial'&&m.map&&m.color&&m.color.getHex()===0xffffff);if(!rockMat||m.map===wood.map||m.map===roofT.map)return;o.geometry.computeBoundingBox();const b=o.geometry.boundingBox;if(b&&(b.max.x-b.min.x)>15&&(b.max.y-b.min.y)>4&&(b.max.x-b.min.x)<130)o.visible=false;});
   // remove the old flat beige cone mountains; they fought the new layered mountain ring
   scene.traverse(o=>{if(o.isMesh&&o.geometry&&o.geometry.type==='ConeGeometry'&&o.geometry.parameters&&o.geometry.parameters.radius===30&&o.material&&o.material.isMeshBasicMaterial)o.visible=false;});
   const hemiLight=scene.children.find(o=>o.isHemisphereLight),ambLight=scene.children.find(o=>o.isAmbientLight);
@@ -3986,6 +3993,45 @@ swing=function(dt){
   requestAnimationFrame(titleTick);
 })();
 
+
+// ---- add-on: no right-click menu anywhere, and resolution that eases off when frames are slow ----
+addEventListener('contextmenu', e => e.preventDefault(), true);
+addEventListener('dragstart', e => e.preventDefault(), true);
+{ const top = Math.min(devicePixelRatio, 1.5), floorR = Math.min(devicePixelRatio, .75);
+  let ratio = top, frames = 0, since = performance.now();
+  const set = r => { ratio = r; renderer.setPixelRatio(r); composer.setPixelRatio(r); composer.setSize(innerWidth, innerHeight); };
+  set(top);
+  addEventListener('resize', () => set(ratio));
+  const tick = now => { frames++;
+    if (now - since > 2500) { const fps = frames * 1000 / (now - since);
+      if (!document.hidden && fps < 45 && ratio > floorR) set(Math.max(floorR, ratio - .2));
+      else if (fps > 57 && ratio < top) set(Math.min(top, ratio + .1));
+      frames = 0; since = now; }
+    requestAnimationFrame(tick); };
+  requestAnimationFrame(tick); }
+
+// ---- add-on: smoother slicing ----
+// 1. spark particles share one shape and one material per colour instead of building new ones every hit
+{ const geo = new THREE.BoxGeometry(.07, .07, .07), mats = new Map; geo.dispose = () => {};
+  spark = (p, c, n = 12, h = 1.4) => {
+    let m = mats.get(c); if (!m) { m = new THREE.MeshBasicMaterial({ color: c }); m.dispose = () => {}; mats.set(c, m); }
+    for (let i = 0; i < Math.min(n, 14); i++) { const o = new THREE.Mesh(geo, m); o.position.set(p.x, p.y + h, p.z); scene.add(o);
+      fx.push({ m: o, t: .4, v: new V(Math.random() - .5, Math.random() * .6, Math.random() - .5).multiplyScalar(9) }); }
+  }; }
+// 2. a much shorter freeze-frame on impact
+{ const base = animate; animate = (dt, now) => { if (stop > .035) stop = .035; base(dt, now); }; }
+// 3. build the shaders that slicing needs during the title screen, not on the first cut
+setTimeout(() => {
+  const seen = new Set, temp = [], g = new THREE.Group; scene.add(g);
+  const warm = (geometry, material) => { const k = material.type + material.customProgramCacheKey() + !!material.map + !!material.vertexColors + !!material.normalMap + material.side + !!material.transparent + Object.keys(geometry.attributes).join();
+    if (seen.has(k)) return; seen.add(k); const o = new THREE.Mesh(geometry, material); o.frustumCulled = false; o.scale.setScalar(1e-4); o.castShadow = true; g.add(o); };
+  for (const b of baked.values()) for (const o of b.hidden) warm(o.geometry, o.material);
+  for (const map of poolTex) warm(disc, new THREE.MeshStandardMaterial({ map, transparent: true, depthWrite: false, roughness: .16, metalness: .15 }));
+  warm(disc, new THREE.MeshBasicMaterial({ map: poolTex[0], transparent: true, depthWrite: false, side: 2 }));
+  for (const m of cutM) warm(new THREE.PlaneGeometry(1, 1), m);
+  g.position.copy(cam.position).add(cam.getWorldDirection(new V).multiplyScalar(3));
+  setTimeout(() => scene.remove(g), 1200);
+}, 1500);
 </script>
 </body>
 </html>
