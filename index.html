@@ -723,7 +723,7 @@ canvas,img{-webkit-user-drag:none;-webkit-touch-callout:none;user-select:none}
     <button data-key="KeyZ">Sense</button><button data-key="KeyC">Meditate</button><button data-key="KeyG">Weapons</button>
     <button data-key="KeyE">Talk</button><button data-key="KeyF">Duel</button><button data-key="KeyX">Grab</button>
     <button data-key="KeyT">Stance</button><button data-key="KeyQ">Focus</button><button data-key="Space">Jump<br>Dodge</button>
-    <button data-key="ShiftLeft">Sprint<br>Parry</button><button class="wide" data-attack>Slash</button>
+    <button data-key="ShiftLeft">Sprint<br>Parry</button><button data-key="ControlLeft">Crouch</button><button data-key="KeyK">Guard</button><button class="wide" data-attack>Slash</button>
   </div>
 </div>
 <script type="module">
@@ -1625,7 +1625,7 @@ function move(a,dx,dz,y){const p=a.g.position;if(!blocked(p.x+dx,p.z,y))p.x+=dx;
 function step(a,speed,dt){a.speed=speed;const rate=speed>6?2.4:1.7;a.walk+=speed*dt*rate;const w=speed?Math.sin(a.walk):0,k=Math.min(.85,speed*.13);const lerp=(c,t,s)=>c+(t-c)*Math.min(1,s);const sm=1-Math.exp(-12*dt);a.legs[0].rotation.x=lerp(a.legs[0].rotation.x,w*k,sm);a.legs[1].rotation.x=lerp(a.legs[1].rotation.x,-w*k,sm);a.knees.forEach((n,i)=>{const t=speed?Math.max(0,(i?1:-1)*Math.cos(a.walk))*k*1.55:0;n.rotation.x=lerp(n.rotation.x,t,sm)});if(a.arms&&a.arms[0]&&!(a===P&&a.atk>0))a.arms[0].rotation.x=lerp(a.arms[0].rotation.x,-w*k*.75,sm);if(a.arms&&a.arms[1]&&!(a===P&&a.atk>0))a.arms[1].rotation.x=lerp(a.arms[1].rotation.x,w*k*.55,sm);const lean=speed>6?.2:speed*.01;a.body.rotation.x=lerp(a.body.rotation.x,lean,sm)}
 function goTo(a,x,z,speed,dt){const dx=x-a.g.position.x,dz=z-a.g.position.z,d=Math.hypot(dx,dz)||1;a.g.rotation.y=Math.atan2(dx,dz);move(a,dx/d*speed*dt,dz/d*speed*dt,floor(a.g.position.x,a.g.position.z));a.g.position.y=floor(a.g.position.x,a.g.position.z);step(a,speed,dt)}
 // Update
-let stepT=0;
+let stepT=0,foeAI=null,mxBlock=null;
 function update(dt,raw,stick){
  const p=P.g.position;let f=(K.KeyW?1:0)-(K.KeyS?1:0)-stick.y,r=(K.KeyD?1:0)-(K.KeyA?1:0)+stick.x,len=Math.hypot(f,r);
  if(talk||barberOpen)len=0;const inFight=fighting().length,sp=len>.1?((K.ShiftLeft||K.ShiftRight||stick.run)&&!inFight&&!stam.tired?9:4.8)*(wp===W[0]?1.15:1):0;
@@ -1654,13 +1654,13 @@ function update(dt,raw,stick){
   if(!P.landed&&P.atk<=strike){P.landed=true;trail(P.face,P.heavy);if(t&&t.state!='dead'&&dist(t)<wp.reach)hit(t,P.heavy?28:14,P.heavy);
   else{const rr=(wp&&wp.reach)||2.2;const tip=P.g.position.clone().add(new V(Math.sin(P.face)*(rr*.75),1.2,Math.cos(P.face)*(rr*.75)));try{swordImpact(tip,new V(Math.sin(P.face),0,Math.cos(P.face)))}catch(err){console.warn('impact',err)}}}}else P.arm.rotation.x=sp?Math.sin(P.walk)*.4:0;
  P.body.rotation.y=P.atk>0?(P.atk>(P.heavy?.25:.18)?[-.55,.55,-.75,.45,0,-.5, -.2,.3,-.6][P.swing|0]||0:[.65,-.65,.55,-.45,.3,-.55, .4,-.35,.5][P.swing|0]||0):0;
- foes.forEach(e=>{if(e.state=='idle'||e.state=='dead')return;const d=dist(e);e.t-=dt;e.g.rotation.y=Math.atan2(p.x-e.g.position.x,p.z-e.g.position.z);step(e,0,dt);
+ foes.forEach(e=>{if(foeAI){foeAI(e,dt);return}if(e.state=='idle'||e.state=='dead')return;const d=dist(e);e.t-=dt;e.g.rotation.y=Math.atan2(p.x-e.g.position.x,p.z-e.g.position.z);step(e,0,dt);
   if(d>25){e.state='idle';e.hp=e.max;e.blade.visible=false;return}
   if(e.state=='approach'){if(d>(e.reach||2.8)-.7)goTo(e,p.x,p.z,e.spd||3.5,dt);else if(e.t<=0){e.state='windup';e.t=e.wind||.85;e.flashed=false}e.arm.rotation.x=-.6}
   else if(e.state=='windup'){e.arm.rotation.x=-2.9;if(e.t<.35&&!e.flashed){e.flashed=true;spark(e.g.position,0xffffff,8);spark(e.g.position,0xff2020,8);snd(1400,.15,'sine',.15,1400)}
    if(e.t<=0){e.arm.rotation.x=-.3;e.state='recover';e.t=e.rest||.6+R()*.8;e.guard=2;
     if(d<(e.reach||2.8)&&P.dodge<=0){if(P.parry>0){clang();spark(p,0xffcf40,24);stop=.05;P.sp=Math.min(100,P.sp+20);e.state='stagger';e.t=1.1;e.guard=0}
-     else{P.hp-=(e.dmg||13)*(demon?1.3:1);spark(p,0xa3171c);snd(110,.25,'sawtooth',.25);stop=.05}}}}
+     else if(mxBlock&&mxBlock(e,d)){}else{P.hp-=(e.dmg||13)*(demon?1.3:1);spark(p,0xa3171c);snd(110,.25,'sawtooth',.25);stop=.05}}}}
   else if(e.t<=0){e.state='approach';e.t=.3+R()}});
  if(P.hp<=0)playerDown();
  npcs.forEach(n=>{if(n.follow){if(dist(n)>3.5)goTo(n,p.x,p.z,sp>5?8:4.5,dt);else step(n,0,dt)}});
@@ -3986,10 +3986,16 @@ swing=function(dt){
   // Japanese cedar / pine forest (instanced trunk + layered foliage)
   const cedarTrunkGeo=paintGeo(new THREE.CylinderGeometry(.028,.042,1,6,1,true).translate(0,.5,0),(x,y,z,c)=>c.setRGB(.085,.055,.032));
   const cedarParts=[];
-  [[.0,.33,.24,0x263f34],[.20,.31,.20,0x2d4a3a],[.40,.28,.155,0x375643],[.58,.25,.105,0x40634b],[.75,.23,.065,0x4c7054]].forEach(([yo,hh,rr,cc])=>{
-    const g=new THREE.ConeGeometry(rr,hh,7,1,false).translate(0,yo+hh*.5,0);
-    paintGeo(g,(x,y,z,c)=>{const t=Math.min(1,Math.max(0,y/.96));c.set(cc).multiplyScalar(.82+t*.34);});cedarParts.push(g);
+  // irregular tiers of drooping boughs (centre spire + offset side sprays) instead of a stack of cones
+  [[.10,.30,.235,0x20372d,4],[.27,.29,.215,0x294536,4],[.43,.27,.185,0x31503e,4],[.58,.25,.15,0x395a45,4],[.72,.22,.11,0x42644d,3],[.84,.18,.07,0x4c7054,3]].forEach(([yo,hh,rr,cc,cnt],wi)=>{
+    for(let k=0;k<cnt;k++){
+      const a=k/cnt*Math.PI*2+wi*.62,rad=k===0?0:rr*.5,sc=k===0?1:.58+((k+wi)%2)*.1;
+      const g=new THREE.ConeGeometry(rr*sc,hh*(k===0?1.08:.86),6,1,false);
+      g.rotateZ((k%2?1:-1)*(.34+wi*.04));g.rotateY(a);g.translate(Math.cos(a)*rad,yo+hh*.52,Math.sin(a)*rad);
+      paintGeo(g,(x,y,z,c)=>{const t=Math.min(1,Math.max(0,y/.98));c.set(cc).multiplyScalar(.8+t*.36);});cedarParts.push(g);
+    }
   });
+  {const g=new THREE.ConeGeometry(.075,.16,6,1,false).translate(0,1.0,0);paintGeo(g,(x,y,z,c)=>c.set(0x54795c));cedarParts.push(g);}
   const cedarFolGeo=mergeGeometries(cedarParts,false);
   const cedarAccept=(x,z)=>openGround(x,z,1.6,4.6);
   const cedarClusters=[[-14,95,3,11,20],[16,96,3,11,20],[-30,62,4,17,28],[34,62,4,17,28],[-52,-8,4,15,24],[56,-9,4,15,22],[-64,22,4,16,22],[66,24,4,16,22],[-8,-96,6,20,28],[24,-98,6,20,24],[-68,-60,6,19,26],[66,-68,6,19,26],[-60,70,5,16,22],[58,72,5,16,22],[78,0,3,10,12],[-80,0,3,10,12],[-44,-18,3,12,16],[48,-20,3,12,14]];
@@ -4108,10 +4114,17 @@ swing=function(dt){
     const parts=[];
     if(kind==='broad'){
       const trunk=new THREE.CylinderGeometry(.09,.2,2.2,6,1,true).translate(0,1.1,0);paintGeo(trunk,(x,y,z,c)=>c.setRGB(.17,.12,.08));parts.push(trunk);
-      [[0,2.55,0,1.05],[.55,2.25,.15,.72],[-.5,2.3,-.1,.7],[.1,2.2,-.5,.66],[-.05,2.95,.1,.6]].forEach(([x,y,z,r])=>{const g=new THREE.IcosahedronGeometry(r,1);g.scale(1,.82,1);g.translate(x,y,z);paintGeo(g,(px,py,pz,c)=>{const k=.72+((py-1.5)/2.2)*.32;c.setRGB(.16*k,.25*k,.11*k)});parts.push(g)});
+      [[.38,1.72,.02,.052,1.2,-.52],[.4,1.58,-.28,.05,1.0,.6]].forEach(([bx,by,bz,br,bl,rz])=>{const g=new THREE.CylinderGeometry(br*.5,br,bl,5,1,true).translate(0,bl/2,0);g.rotateZ(rz);g.rotateY(bz*7);g.translate(bx,by,bz);paintGeo(g,(px,py,pz,c)=>c.setRGB(.17,.12,.08));parts.push(g)});
+      [[0,2.55,0,1.05],[.55,2.25,.15,.72],[-.5,2.3,-.1,.7],[.1,2.2,-.5,.66],[-.05,2.95,.1,.6],[.5,2.78,.42,.48],[-.46,2.8,.4,.5],[.02,2.34,.62,.5]].forEach(([x,y,z,r])=>{const g=new THREE.IcosahedronGeometry(r,1);g.scale(1,.82,1);g.translate(x,y,z);paintGeo(g,(px,py,pz,c)=>{const k=.72+((py-1.5)/2.2)*.32;c.setRGB(.16*k,.25*k,.11*k)});parts.push(g)});
     }else{
       const trunk=new THREE.CylinderGeometry(.08,.18,3.2,6,1,true).translate(0,1.6,0);paintGeo(trunk,(x,y,z,c)=>c.setRGB(.19,.12,.08));parts.push(trunk);
-      [[2.0,.6,1.25],[2.68,.47,1.0],[3.32,.35,.74],[3.9,.24,.5]].forEach(([y,r2,hh],k)=>{const g=new THREE.ConeGeometry(r2,hh,7,1,true);g.scale(1,.55,1);g.translate(0,y+hh*.28,0);paintGeo(g,(px,py,pz,c)=>{const k2=.78+((py-1.8)/2.8)*.34;c.setRGB(.1*k2,.19*k2,.14*k2)});parts.push(g)});
+      // layered boughs: an uneven top cone and offset side sprays at each tier so pines do not read as stacked cones
+      [[1.86,.62,1.15,.0],[2.42,.5,.98,1.05],[2.96,.38,.8,2.2],[3.44,.29,.62,.65],[3.84,.2,.44,1.7]].forEach(([y,r2,hh,ph],k)=>{
+        const cnt=k===0?1:3;
+        for(let q=0;q<cnt;q++){const a=q/cnt*Math.PI*2+ph,rad=q===0?0:r2*.62,sc=q===0?1:.58+(q%2)*.12;
+          const g=new THREE.ConeGeometry(r2*sc,hh*(q===0?1.2:.8),7,1,true);g.scale(1,.52,1);g.rotateZ((q%2?1:-1)*.3);g.rotateY(a);g.translate(Math.cos(a)*rad,y+hh*.26,Math.sin(a)*rad);
+          paintGeo(g,(px,py,pz,c)=>{const k2=.78+((py-1.8)/2.8)*.34;c.setRGB(.1*k2,.19*k2,.14*k2)});parts.push(g)}
+      });
     }
     return mergeGeometries(parts.map(g=>g.index?g.toNonIndexed():g),false);
   }
@@ -5058,6 +5071,7 @@ function outerY(x,z){
   if(z>134)y-=2.0*sstep(0,1,(z-134)/16);
   return y;
 }
+// note: the outer land sheet sits a little below the inner ground so the two never z-fight at their seam
 function bedY(x,z){const d=deckAt(x,z),base=outerY(x,z);return d>=0?base+d:base-carve(x,z)}
 const prevExtra=extraWalkY;
 extraWalkY=(x,z)=>(prevExtra?prevExtra(x,z):0)+bedY(x,z);
@@ -5111,7 +5125,7 @@ WMAT.customProgramCacheKey=()=>'wxwater';
 (function(){
   const N=112,half=176,st=half*2/N;
   const pos=[],col=[],idx=[],c=new THREE.Color(),earth=new THREE.Color(.50,.45,.34),grass=new THREE.Color(.31,.36,.24),sandC=new THREE.Color(.62,.55,.42),wet=new THREE.Color(.26,.25,.20);
-  const yAt=(x,z)=>{let y=bedY(x,z)-.03;const mx=Math.max(Math.abs(x),Math.abs(z));if(mx<91)y-=.10*sstep(0,1,(91-mx)/3);return y};
+  const yAt=(x,z)=>{let y=bedY(x,z)-.05;const mx=Math.max(Math.abs(x),Math.abs(z));if(mx<91)y-=.24*sstep(0,1,(91-mx)/3);return y};
   for(let j=0;j<=N;j++)for(let i=0;i<=N;i++){const x=-half+i*st,z=-half+j*st;pos.push(x,yAt(x,z),z);
     const n=vn(x*.06+5,z*.06-3),n2=vn(x*.19-2,z*.19+8);c.copy(earth).lerp(grass,sstep(.35,.75,n*.7+n2*.3));
     if(z>128)c.lerp(sandC,sstep(128,134,z));if(yAt(x,z)<SEA+.12)c.lerp(wet,.7);c.multiplyScalar(.84+.3*n2);col.push(c.r,c.g,c.b)}
@@ -5154,8 +5168,79 @@ function markerMat(hex){return hex}
 const barkMats=new Map();function bark(hex){let m=barkMats.get(hex);if(!m){m=new THREE.MeshStandardMaterial({color:hex,roughness:1});barkMats.set(hex,m)}return m}
 const cutDark=new THREE.MeshBasicMaterial({color:0x1a110b}),cutWood=new THREE.MeshStandardMaterial({color:0xb48d58,roughness:.9});
 const cutG1=new THREE.CircleGeometry(.5,10,0,Math.PI),cutG2=new THREE.CircleGeometry(.5,10,0,Math.PI);
+function scanWorldBuildBamboo(){
+  if(W.bambooBuilt)return;W.bambooBuilt=true;
+  const bIms={};
+  scene.traverse(o=>{
+    if(!o.isInstancedMesh||!o.geometry)return;const p=o.geometry.parameters||{};
+    if(o.geometry.type==='CylinderGeometry'&&p.radiusTop===.09&&p.radiusBottom===.12)bIms.stalk=o;
+    else if(o.geometry.type==='CylinderGeometry'&&p.radiusTop===.11&&p.radiusBottom===.14)bIms.edge=o;
+    else if(o.geometry.type==='CylinderGeometry'&&p.radiusTop===.135&&p.radiusBottom===.135)bIms.nodes=o;
+    else if(o.geometry.type==='ConeGeometry'&&p.radius===.14&&p.height===1.1)bIms.leaves=o;
+  });
+  if(!bIms.stalk)return;
+  const st=bIms.stalk,en=bIms.edge,nodes=bIms.nodes,leaves=bIms.leaves;
+  for(const im of[st,en,nodes,leaves])if(im)im.userData.wx=1;
+  const arr=[],grid=new Map(),cell=2.4,ck=(x,z)=>Math.floor(x/cell)+','+Math.floor(z/cell);
+  for(let i=0;i<st.count;i++){
+    st.getMatrixAt(i,_m);_m.decompose(_p,_q,_s);if(Math.abs(_s.y)<1e-4)continue;
+    if(Math.abs(_p.x)>96||Math.abs(_p.z)>96)continue;
+    const k=Math.abs(_s.y),h=9*k,baseY=_p.y-h/2;_e.setFromQuaternion(_q,'YXZ');
+    const b={x:_p.x,z:_p.z,baseY,h,k,w:.24*k,ey:new THREE.Euler(0,_e.y,0),part:{im:st,i},edge:null,nodes:[],leaves:[],cut:false,layered:true};
+    b.col=addCol(b.x,b.z,Math.max(.3,b.w*1.5),Math.max(.3,b.w*1.5),40);
+    arr.push(b);const ky=ck(b.x,b.z);let l=grid.get(ky);if(!l)grid.set(ky,l=[]);l.push(b);
+  }
+  const nearest=(x,z,rad)=>{const cx=Math.floor(x/cell),cz=Math.floor(z/cell);let best=null,bd=rad;
+    for(let dx=-1;dx<=1;dx++)for(let dz=-1;dz<=1;dz++){const l=grid.get((cx+dx)+','+(cz+dz));if(!l)continue;for(const b of l){const d=Math.hypot(b.x-x,b.z-z);if(d<bd){bd=d;best=b}}}return best};
+  if(en)for(let i=0;i<en.count;i++){en.getMatrixAt(i,_m);_m.decompose(_p,_q,_s);if(Math.abs(_s.y)<1e-4)continue;const b=nearest(_p.x,_p.z,.14);if(b&&!b.edge)b.edge={im:en,i};}
+  if(nodes)for(let i=0;i<nodes.count;i++){nodes.getMatrixAt(i,_m);_m.decompose(_p,_q,_s);if(Math.abs(_s.y)<1e-4)continue;const b=nearest(_p.x,_p.z,.2);if(b)b.nodes.push({im:nodes,i,gy:_p.y});}
+  if(leaves)for(let i=0;i<leaves.count;i++){leaves.getMatrixAt(i,_m);_m.decompose(_p,_q,_s);if(Math.abs(_s.y)<1e-5&&Math.abs(_s.z)<1e-5)continue;
+    const cx=Math.floor(_p.x/cell),cz=Math.floor(_p.z/cell);let best=null,bs=1e9;
+    for(let dx=-1;dx<=1;dx++)for(let dz=-1;dz<=1;dz++){const l=grid.get((cx+dx)+','+(cz+dz));if(!l)continue;for(const b of l){const d=Math.hypot(b.x-_p.x,b.z-_p.z);if(d>1.15)continue;const rel=(_p.y-b.baseY)/b.h;if(rel<.4||rel>1.1)continue;const sc=d+Math.abs(rel-.8)*1.6;if(sc<bs&&b.leaves.length<16){bs=sc;best=b}}}
+    if(best)best.leaves.push({im:leaves,i});
+  }
+  W.bamboo=arr;W.bambooN=arr.length;
+}
+function scanWorldBuildForest(){
+  if(W.forestBuilt)return;W.forestBuilt=true;
+  const ims=[];scene.traverse(o=>{if(o.isInstancedMesh&&o.geometry&&o.visible)ims.push(o)});
+  const ft=ims.find(o=>{const p=o.geometry.parameters||{};return o.geometry.type==='CylinderGeometry'&&p.radiusTop===.15&&p.radiusBottom===.29});
+  if(!ft)return;
+  const tips=ims.find(o=>{const p=o.geometry.parameters||{};return o.geometry.type==='ConeGeometry'&&p.radius===1&&p.height===2.8});
+  const icG=o=>{const p=o.geometry.parameters||{};return o.geometry.type==='IcosahedronGeometry'&&p.radius===1};
+  const custom=o=>o.material&&o.material.onBeforeCompile&&o.material.onBeforeCompile!==THREE.Material.prototype.onBeforeCompile;
+  const inkm=ims.find(o=>icG(o)&&o.material===inkM&&o.count>=40);
+  const leafc=ims.find(o=>icG(o)&&o.material!==inkM&&custom(o)&&o.count>=40);
+  ft.userData.wx=1;if(tips)tips.userData.wx=1;
+  let ci=null,clm=null;
+  if(inkm&&leafc&&inkm.count===leafc.count){
+    const a=new THREE.Matrix4(),b=new THREE.Matrix4();const step=Math.max(1,Math.floor(inkm.count/10));let n=0,same=0;
+    for(let i=0;i<inkm.count;i+=step){inkm.getMatrixAt(i,a);leafc.getMatrixAt(i,b);n++;if(Math.abs(a.elements[12]-b.elements[12])<.02&&Math.abs(a.elements[14]-b.elements[14])<.02)same++}
+    if(n>=4&&same===n){ci=inkm;clm=leafc}
+  }
+  if(ci)ci.userData.wx=1;if(clm)clm.userData.wx=1;
+  const trees=[];
+  for(let i=0;i<ft.count;i++){
+    ft.getMatrixAt(i,_m);_m.decompose(_p,_q,_s);if(Math.abs(_s.y)<1e-4)continue;
+    const h=8*Math.abs(_s.y),baseY=_p.y-h*.48;
+    trees.push({x:_p.x,z:_p.z,baseY,h,parts:[{im:ft,i}],hp:3,dead:false,kind:'forestCedar',cutG:null});
+  }
+  if(ci&&clm)for(let i=0;i<ci.count;i++){
+    ci.getMatrixAt(i,_m);_m.decompose(_p,_q,_s);if(Math.abs(_s.x)<1e-4)continue;
+    let best=null,bd=2.5;
+    for(const t of trees){const d=Math.hypot(t.x-_p.x,t.z-_p.z);if(d>bd)continue;const rel=(_p.y-t.baseY)/t.h;if(rel<.42||rel>1.3)continue;best=t;bd=d}
+    if(best){best.parts.push({im:ci,i});best.parts.push({im:clm,i})}
+  }
+  if(tips)for(let i=0;i<tips.count;i++){
+    tips.getMatrixAt(i,_m);_m.decompose(_p,_q,_s);if(Math.abs(_s.x)<1e-4)continue;
+    let best=null,bd=2.2;for(const t of trees){const d=Math.hypot(t.x-_p.x,t.z-_p.z);if(d>bd||_p.y<t.baseY+t.h*.7)continue;best=t;bd=d}
+    if(best)best.parts.push({im:tips,i});
+  }
+  for(const t of trees){t.col=addCol(t.x,t.z,.62,.62,99);W.trees.push(t)}
+}
 function scanWorld(){
   const cands=[],leafC=[];
+  scanWorldBuildBamboo();scanWorldBuildForest();
   scene.traverse(o=>{
     if(!o.isInstancedMesh||o.userData.wx)return;o.userData.wx=1;if(!o.visible||(o.parent&&o.parent.visible===false))return;
     const g=o.geometry,m=o.material,nm=o.name||'';
@@ -5165,7 +5250,7 @@ function scanWorld(){
     if(/^fab_forest/.test(nm))return;
     const custom=!!(m.onBeforeCompile&&m.onBeforeCompile!==THREE.Material.prototype.onBeforeCompile);
     if(custom){
-      if(h0>.5&&h0<1.25&&w0>h0*1.05&&o.count<1400){for(let i=0;i<o.count;i++){o.getMatrixAt(i,_m);_m.decompose(_p,_q,_s);const hh=h0*Math.abs(_s.y);if(hh>1.0&&hh<3.4&&Math.abs(_p.x)<92&&Math.abs(_p.z)<92)leafC.push({im:o,i,mi:_m.clone(),x:_p.x,y:_p.y,z:_p.z})}}
+      if(h0>.45&&h0<1.25&&w0>h0*1.05&&o.count<1400){for(let i=0;i<o.count;i++){o.getMatrixAt(i,_m);_m.decompose(_p,_q,_s);const hh=h0*Math.abs(_s.y);if(hh>.45&&hh<3.6&&Math.abs(_p.x)<92&&Math.abs(_p.z)<92)leafC.push({im:o,i,mi:_m.clone(),x:_p.x,y:_p.y,z:_p.z})}}
       return;
     }
     if(h0<.25)return;
@@ -5191,11 +5276,11 @@ function scanWorld(){
   const addG=(k,c)=>{(groups.get(k)||groups.set(k,[]).get(k)).push(c)};
   for(const c of cands){
     if(c.k==='bamboo'){
-      const b={x:c.x,z:c.z,baseY:c.y,h:c.h,w:c.w,part:{im:c.o,i:c.i},ey:c.ey,s:c.s,cut:false};
+      const b={x:c.x,z:c.z,baseY:c.y,h:c.h,w:c.w,part:{im:c.o,i:c.i},ey:c.ey,s:c.s,cut:false,layered:false};
       b.col=addCol(b.x,b.z,Math.max(.3,b.w*1.5),Math.max(.3,b.w*1.5),40);W.bamboo.push(b);
     }else if(c.k==='bush'){W.bushes.push({im:c.o,i:c.i,x:c.x,y:c.y,z:c.z,w:c.w,q:c.q,s:c.s,cur:0})}
     else if(c.k==='boulder'||c.k==='rockfab'){const w=c.k==='boulder'?c.w*.62:c.w*.5;if(w>.3){const col=addCol(c.x,c.z,w,w,c.k==='boulder'?Math.max(.4,c.h*.8):1e3);W.rocks.push({x:c.x,z:c.z,w,col})}}
-    else addG(qk(c.x,c.z),c);
+    else if(!(c.o.userData.wxForest))addG(qk(c.x,c.z),c);
   }
   W.leafTops=W.leafTops.concat(leafC);
   const makeTree=(parts,x,baseY,z,L,kind,cw)=>{
@@ -5223,22 +5308,45 @@ function scanWorld(){
 function spawnPetalBurst(x,y,z,n){let k=0;for(const m of petals){if(m.userData&&m.userData.spent)continue;m.position.set(x+(R()-.5)*1.8,y+R()*1.2,z+(R()-.5)*1.8);if(++k>=n)break}}
 function cutBamboo(b,dx,dz){
   if(b.cut)return;b.cut=true;
-  hideInst(b.part.im,b.part.i);
   const cutY=clamp(1.15-(b.baseY-P.g.position.y),.5,b.h*.62);
-  const leaves=[];
-  for(const lt of W.leafTops){if(Math.abs(lt.x-b.x)<.8&&Math.abs(lt.z-b.z)<.8&&lt.y>b.baseY+b.h*.4){hideInst(lt.im,lt.i);leaves.push(lt)}}
-  const geo=b.part.im.geometry,mat=b.part.im.material;
-  // stump
-  const stump=new THREE.Mesh(geo,mat);stump.position.set(b.x,b.baseY,b.z);stump.rotation.copy(b.ey);stump.scale.set(b.s.x,cutY,b.s.z);stump.castShadow=false;scene.add(stump);
-  // falling upper section, pivoting at the cut
+  const L=Math.hypot(dx,dz)||1,ux=dx/L,uz=dz/L;
+  // the standing collider becomes a low stump collider so the cut stalk no longer blocks movement
+  if(b.col){delCol(b.col);b.col=addCol(b.x,b.z,Math.max(.28,b.w*1.2),Math.max(.28,b.w*1.2),Math.max(.35,cutY));}
+  const take=(im,i)=>{const mi=new THREE.Matrix4();im.getMatrixAt(i,mi);im.setMatrixAt(i,ZERO);im.instanceMatrix.needsUpdate=true;return{im,i,mi}};
   const grp=new THREE.Group();grp.position.set(b.x,b.baseY+cutY,b.z);scene.add(grp);
-  const up=new THREE.Mesh(geo,mat);up.rotation.copy(b.ey);up.scale.set(b.s.x,b.h-cutY,b.s.z);grp.add(up);
-  for(const lt of leaves){const m=new THREE.Mesh(lt.im.geometry,lt.im.material);m.matrixAutoUpdate=false;m.matrix.copy(_m4.makeTranslation(-b.x,-(b.baseY+cutY),-b.z).multiply(lt.mi));grp.add(m)}
-  const cx=b.x+dx*.2,cy=b.baseY+cutY+.25,cz=b.z+dz*.2;
+  const cutPt=new THREE.Matrix4().makeTranslation(-b.x,-(b.baseY+cutY),-b.z);
+  if(b.layered){
+    // village bamboo: stalk + ink edge + nodes + all leaf clusters travel with the falling upper section
+    const k=b.k,stG=b.part.im.geometry,stM=b.part.im.material;
+    take(b.part.im,b.part.i);
+    const stump=new THREE.Mesh(stG,stM);stump.position.set(b.x,b.baseY+cutY/2,b.z);stump.rotation.copy(b.ey);stump.scale.set(k,cutY/9,k);scene.add(stump);
+    const up=new THREE.Mesh(stG,stM);up.position.set(0,(b.h-cutY)/2,0);up.rotation.copy(b.ey);up.scale.set(k,(b.h-cutY)/9,k);grp.add(up);
+    if(b.edge){
+      const e=take(b.edge.im,b.edge.i),eg=b.edge.im.geometry,em=b.edge.im.material;
+      const es=new THREE.Mesh(eg,em);es.position.copy(stump.position);es.rotation.copy(stump.rotation);es.scale.set(k*1.07,cutY/9,k*1.07);scene.add(es);
+      const eu=new THREE.Mesh(eg,em);eu.position.copy(up.position);eu.rotation.copy(up.rotation);eu.scale.set(k*1.07,(b.h-cutY)/9,k*1.07);grp.add(eu);
+    }
+    for(const n of b.nodes){
+      const tn=take(n.im,n.i),m=new THREE.Mesh(n.im.geometry,n.im.material);m.matrixAutoUpdate=false;
+      if(n.gy>b.baseY+cutY){m.matrix.copy(cutPt).multiply(tn.mi);grp.add(m)}else{m.matrix.copy(tn.mi);scene.add(m)}
+    }
+    for(const l of b.leaves){const tl=take(l.im,l.i),m=new THREE.Mesh(l.im.geometry,l.im.material);m.matrixAutoUpdate=false;m.matrix.copy(cutPt).multiply(tl.mi);grp.add(m)}
+    W.falling.push({pivot:grp,x:b.x,z:b.z,baseY:b.baseY,cutY,h:b.h-cutY,dx:ux,dz:uz,ang:.02,w:.45,acc:2.8,axis:new V(uz,0,-ux),bamboo:true,wid:b.w});
+  }else{
+    // grove bamboo (single merged stalk mesh): hide the instance, build matching stump and upper stalk, carry nearby leaf clusters
+    take(b.part.im,b.part.i);
+    const matB=new THREE.MeshStandardMaterial({color:0x5d7743,roughness:.85});
+    const stump=new THREE.Mesh(new THREE.CylinderGeometry(.105,.135,cutY,7),matB);stump.position.set(b.x,b.baseY+cutY/2,b.z);scene.add(stump);
+    const up=new THREE.Mesh(new THREE.CylinderGeometry(.085,.105,b.h-cutY,7),matB);up.position.set(0,(b.h-cutY)/2,0);grp.add(up);
+    for(const lt of W.leafTops){
+      if(lt.y<b.baseY+b.h*.5||Math.abs(lt.x-b.x)>.95||Math.abs(lt.z-b.z)>.95)continue;
+      const tl=take(lt.im,lt.i),m=new THREE.Mesh(lt.im.geometry,lt.im.material);m.matrixAutoUpdate=false;m.matrix.copy(cutPt).multiply(tl.mi);grp.add(m);
+    }
+    W.falling.push({pivot:grp,x:b.x,z:b.z,baseY:b.baseY,cutY,h:b.h-cutY,dx:ux,dz:uz,ang:.02,w:.45,acc:2.8,axis:new V(uz,0,-ux),bamboo:true,wid:b.w||.2});
+  }
+  const cx=b.x+ux*.2,cy=b.baseY+cutY+.25,cz=b.z+uz*.2;
   spark(new V(cx,cy,cz),0xa9b877,8,.05);spark(new V(cx,cy,cz),0xd8cda0,4,.05);
   mxNoise(900,.14,.22,280,2.2,'bandpass');snd(320,.08,'triangle',.2);
-  const L=Math.hypot(dx,dz)||1;
-  W.falling.push({pivot:grp,x:b.x,z:b.z,baseY:b.baseY,cutY,h:b.h-cutY,dx:dx/L,dz:dz/L,ang:.02,w:.45,acc:2.8,axis:new V(dz/L,0,-dx/L),bamboo:true,wid:b.w});
 }
 function chopTree(t,dx,dz){
   if(t.dead)return;
@@ -5392,8 +5500,651 @@ const viewPrev=view;
 view=function(t,raw){viewPrev(t,raw);if(W.lvl!==null&&cam.position.y<W.lvl+.42)cam.position.y=W.lvl+.42};
 const atmPrev=atmosphere;
 atmosphere=function(dt,now){atmPrev(dt,now);wxTick(dt,now)};
+if(/[?&]debug\b/.test(location.search))window.__wx={W,cutBamboo,envStrike};
 
 })();
+// =====================================================================================
+// MOVEMENT, GUARD & WORLD QUALITY PASS — foot-planted procedural walk / run / crouch,
+// two-handed sword grip and dedicated guard, smarter foes, routine-driven villagers,
+// terrain-conforming roads (no z-fighting), ground litter and registry fixes.
+// Every hook wraps the existing owner; no existing system is replaced.
+// =====================================================================================
+(function(){
+const clamp=(v,a,b)=>v<a?a:v>b?b:v;
+const lerp=(a,b,t)=>a+(b-a)*t;
+const TAU=Math.PI*2;
+const _h=new V(),_h2=new V(),_v=new V(),_v2=new V(),_q=new THREE.Quaternion(),_q2=new THREE.Quaternion(),_q3=new THREE.Quaternion(),_axX=new V(1,0,0),_axZ=new V(0,0,1),_idQ=new THREE.Quaternion(),_dir=new V();
+const MV={crouch:false,crouchT:0,guardKey:false,guardPad:false,guard:false,guardT:0,guardAge:9,riposte:0,broken:0,
+  poseW:0,gripW:0,movW:0,prevMovW:0,runW:0,phase:0,realV:0,velx:0,velz:0,turnV:0,lx:0,lz:0,lyaw:0,  init:false,
+  sockDirty:false,pad10:false,pad9:false,guardPress:false,kbX:0,kbZ:0,roadRects:[],state:'IDLE',err:0,errMsg:'',steps:0,stepKinds:[]};
+
+footstepSound=function(){}; // animation-driven footfalls below replace the timer-driven ones
+
+// ---------- 1. crouch and guard input ----------
+function canStand(){
+  const p=P.g.position;
+  for(const s of solids){
+    if(!s.ceil)continue;
+    if(Math.abs(p.x-s.x)<s.w/2+.42&&Math.abs(p.z-s.z)<s.d/2+.42&&s.y0<p.y+1.95&&s.y1>p.y+.95)return false;
+  }
+  return true;
+}
+function toggleCrouch(){
+  if(!playing||ENC.on||sit||held||talk||barberOpen||view8||wheel||P.hp<=0)return;
+  if(MV.crouch){if(!canStand()){say('Not enough room to stand',1.2);return}MV.crouch=false;}
+  else MV.crouch=true;
+  snd(MV.crouch?145:190,.08,'triangle',.06);
+}
+addEventListener('keydown',e=>{
+  if(e.code==='ControlLeft'||e.code==='ControlRight'){if(!e.repeat)toggleCrouch();}
+  if(e.code==='KeyK'&&playing){if(!MV.guardKey)MV.guardPress=true;MV.guardKey=true;}
+});
+addEventListener('keyup',e=>{if(e.code==='KeyK')MV.guardKey=false;});
+addEventListener('blur',()=>{MV.guardKey=false;});
+
+// ---------- 2. guard / block resolution ----------
+mxBlock=function(e,d){
+  if(!MV.guard||MV.guardT<.3||P.atk>0||P.hp<=0||MV.broken>0)return false;
+  if(A_Early())return false;
+  const p=P.g.position,q=e.g.position;
+  const dx=q.x-p.x,dz=q.z-p.z,L=Math.hypot(dx,dz)||1;
+  const fx=Math.sin(P.face),fz=Math.cos(P.face);
+  if((dx*fx+dz*fz)/L<.05)return false;
+  const perfect=MV.guardAge<.3;
+  const ip=new V(p.x+fx*.5+dx/L*.15,p.y+1.1,p.z+fz*.5+dz/L*.15);
+  if(perfect){
+    P.sp=Math.min(100,P.sp+18);MV.riposte=.95;
+    e.state='stagger';e.t=1.05;e.guard=0;
+    clang();mxMetal(.17,2200);spark(ip,0xffd76a,26,.06);spark(new V(p.x,p.y+1.25,p.z),0xffffff,8,.06);
+    shake=Math.max(shake,.14);stop=Math.max(stop,.055);
+    say('Deflected — strike now',1.4);
+    return true;
+  }
+  const cost=17;
+  if(stam.v<cost){
+    stam.v=0;P.hp-=Math.max(1,(e.dmg||13)*(demon?1.3:1)*.5);
+    spark(new V(p.x,p.y+1.15,p.z),0xa3171c,14);snd(95,.3,'sawtooth',.3,60);
+    shake=Math.max(shake,.22);stop=Math.max(stop,.08);
+    MV.broken=.9;MV.riposte=0;say('Guard broken',1.3);
+    e.state='recover';e.t=Math.max(e.t||0,.4);e.guard=0;
+    return true;
+  }
+  stam.v-=cost;P.sp=Math.min(100,P.sp+6);
+  clang();mxMetal(.11,1700);spark(ip,0xffe2a0,14,.06);
+  shake=Math.max(shake,.075);stop=Math.max(stop,.035);
+  e.state='recover';e.t=Math.max(e.t||0,.45);e.guard=Math.max(0,(e.guard||0)-1);
+  const kx=-dx/L,kz=-dz/L;
+  if(!blocked(p.x+kx*.22,p.z+kz*.22,P.y)){p.x+=kx*.22;p.z+=kz*.22;MV.kbX=kx*.22;MV.kbZ=kz*.22;}
+  MV.guardAge=9;
+  return true;
+};
+function A_Early(){return !playing||ENC.on||barberOpen||view8||talk||sit;}
+
+// ---------- 3. smarter enemy AI ----------
+foeAI=function(e,dt){
+  if(e.state==='idle'||e.state==='dead')return;
+  if(A_Early()||ENC.block){step(e,0,dt);return}
+  const p=P.g.position,ep=e.g.position,d=Math.hypot(p.x-ep.x,p.z-ep.z);
+  e.t-=dt;
+  e.g.rotation.y=Math.atan2(p.x-ep.x,p.z-ep.z);
+  ep.y=floor(ep.x,ep.z);
+  if(d>25){e.state='idle';e.hp=e.max;e.blade.visible=false;e.ai=null;return}
+  const ai=e.ai||(e.ai={str:((e.name||'x').length%2)?1:-1,t:.8+R()*1.0,pause:0,n:0});
+  const reach=e.reach||2.8,spd=e.spd||3.5;
+  const fx=Math.sin(e.g.rotation.y),fz=Math.cos(e.g.rotation.y);
+  let moveSpd=0;
+  const winders=fighting().filter(o=>o!==e&&o.state==='windup').length;
+  if(e.state==='approach'){
+    ai.t-=dt;
+    const want=reach*.74;
+    let mx=fx,mz=fz;
+    if(d>want+.45){mx=fx-fz*ai.str*.5;mz=fz+fx*ai.str*.5;}
+    else if(d<want-.45&&d<reach-.25){mx=-fx*.9-fz*ai.str*.6;mz=-fz*.9+fx*ai.str*.6;}
+    else{mx=-fz*ai.str;mz=fx*ai.str;}
+    if(ai.pause>0){ai.pause-=dt;mx=mz=0;}
+    else{
+      const L=Math.hypot(mx,mz)||1,nx=ep.x+mx/L*spd*.7*dt,nz=ep.z+mz/L*spd*.7*dt;
+      if(blocked(nx,nz,ep.y)){
+        const bx=ep.x-fz*ai.str*spd*.7*dt,bz=ep.z+fx*ai.str*spd*.7*dt;
+        if(!blocked(bx,bz,ep.y)){ep.x=bx;ep.z=bz;moveSpd=spd*.7}
+        else{ai.str*=-1;ai.pause=.35+R()*.5}
+      }else{ep.x=nx;ep.z=nz;moveSpd=spd*.7}
+    }
+    // decide: attack, feint or keep reading the player
+    if(ai.t<=0&&ai.pause<=0&&d<reach*.97){
+      if(winders<1){
+        ai.t=1.0+R()*1.6;
+        const defensive=MV.guardT>.35||P.parry>0.05||(P.dodge>0);
+        if(Math.random()<(defensive?.32:.08)){e.state='windup';e.feint=true;e.t=.24+R()*.2;e.flashed=false;}
+        else{e.state='windup';e.feint=false;const base=e.wind||.85;e.t=base*(e.sweep?1.06:(.84+Math.random()*.32));e.flashed=false;}
+      }
+    }else if(ai.t<=0){ai.t=.5+R()*.8}
+    e.arm.rotation.x=-.6;
+  }
+  else if(e.state==='windup'){
+    e.arm.rotation.x=-2.9;
+    if(e.feint&&e.t<=.09){
+      // a baited wind-up: the blade turns aside and the duelist steps around instead of swinging
+      e.feint=false;e.state='approach';ai.t=.3+R()*.5;ai.str*=-1;ai.pause=0;e.arm.rotation.x=-.6;
+    }else{
+      if(e.t<.35&&!e.flashed){e.flashed=true;spark(ep,0xffffff,8);spark(ep,0xff2020,8);snd(1400,.15,'sine',.15,1400)}
+      if(e.t<=0){
+        e.arm.rotation.x=-.3;e.state='recover';e.guard=2;e.feint=false;
+        if(d<reach&&P.dodge<=0){
+          if(P.parry>0){clang();spark(p,0xffcf40,24);stop=.05;P.sp=Math.min(100,P.sp+20);e.state='stagger';e.t=1.1;e.guard=0;}
+          else if(!(mxBlock&&mxBlock(e,d))){
+            P.hp-=(e.dmg||13)*(demon?1.3:1);spark(p,0xa3171c);snd(110,.25,'sawtooth',.25);stop=.05;
+          }
+          e.t=(e.rest||.6)+R()*.5+(++ai.n>3?.4:0);
+        }else{
+          // the blow missed because the player stepped away: a short opening, then re-engage from a new angle
+          e.t=(e.rest||.6)+R()*.6+.4;ai.str*=-1;
+        }
+        ai.t=1.25+R()*1.4;
+        if(ai.pause<=0)ai.pause=R()<.5?.3+R()*.55:0;
+      }
+    }
+  }
+  else if(e.state==='recover'){
+    if(e.t<=0){e.state='approach';e.t=.2+R()*.3}
+  }
+  else if(e.state==='stagger'){
+    if(e.t<=0){e.state='approach';e.t=.3+R()*.4}
+  }
+  else if(e.t<=0){e.state='approach';e.t=.4}
+  e.g.position.y=floor(ep.x,ep.z);
+  step(e,moveSpd,dt);
+};
+
+// ---------- 4. riposte damage window ----------
+const hitMv=hit;
+hit=function(f,d,h){
+  let dd=d;
+  if(MV.riposte>0&&foes.includes(f)&&f.state!=='dead'){
+    MV.riposte=0;dd*=1.5;say('Riposte!',1.1);mxMetal(.15,2400);spark(f.g.position,0xffe0a0,16,.1);
+  }
+  if(f.ai&&f.state!=='dead')f.ai.n=0; // a clean hit breaks the foe's attack streak
+  return hitMv(f,dd,h);
+};
+
+// ---------- 5. surface-aware footsteps and splashes ----------
+function surfAt(x,z){
+  const wl=waterAt(x,z),fl=floor(x,z),onFoot=Math.abs(P.y-fl)<.35;
+  // wooden bridge deck first: it is dry, so it must never depend on waterAt or the player's height over water
+  if(Math.abs(x)<2.7&&Math.abs(z-25)<4.4&&onFoot)return 'wood';
+  if(wl!==null&&P.y<wl+.1&&wl-fl>.025)return 'water';
+  for(const s of stations||[])if(Math.hypot(x-s.x,z-s.z)<3.2)return 'stone';
+  if(x>11&&x<35&&z>-128&&z<-114)return 'stone';
+  // road and path rectangles come from the actual rebuilt road meshes (fixRoads fills roadRects)
+  for(const r of MV.roadRects)if(x>=r[0]&&x<=r[2]&&z>=r[1]&&z<=r[3])return 'dirt';
+  if(!MV.roadRects.length&&((Math.abs(x)<2.6&&z>-32&&z<38&&Math.abs(z-25)>4.4)||(Math.abs(z)<2.6&&Math.abs(x)<25)))return 'dirt';
+  return 'grass';
+}
+function footfall(leg,v,r,c){
+  if(!playing||ENC.on)return;
+  const p=P.g.position,k=surfAt(p.x,p.z);
+  MV.steps++;if(MV.stepKinds.length>60)MV.stepKinds.shift();MV.stepKinds.push(k+':'+leg);
+  const pan=leg===1?.2:-.2;
+  const base=(.052+.062*r)*(1-.34*c)*(MV.guard?.85:1);
+  const vol=base*(.85+Math.random()*.3);
+  const live=typeof SNDX!=='undefined'&&SNDX.on;
+  if(live){
+    try{
+      if(k==='water'){
+        sndxNoise('bandpass',780+Math.random()*420,.85,.15+.07*r,vol*1.55,pan);
+        sndxNoise('lowpass',240+Math.random()*60,.7,.11,vol*.7,pan);
+        sndxTone(150+Math.random()*40,.06,vol*.32,85,pan);
+      }else if(k==='wood'){
+        sndxNoise('bandpass',215+Math.random()*55,1.7,.075,vol*1.15,pan);sndxTone(94+Math.random()*14,.075,vol*.55,60,pan);
+      }else if(k==='stone'){
+        sndxNoise('bandpass',1800+Math.random()*700,.8,.05,vol*.85,pan);sndxTone(900+Math.random()*280,.032,vol*.24,650,pan);
+      }else if(k==='dirt'){
+        sndxNoise('lowpass',480+Math.random()*180,.6,.09,vol*1.25,pan);sndxTone(78+Math.random()*14,.05,vol*.36,52,pan);
+      }else{
+        sndxNoise('lowpass',300+Math.random()*90,.7,.085,vol*1.05,pan);sndxNoise('highpass',2300+Math.random()*700,.5,.05,vol*.42,pan);
+      }
+    }catch(e){}
+  }else if(ac){
+    if(k==='water')snd(170+Math.random()*40,.08,'triangle',vol*1.4);
+    else if(k==='wood')snd(105,.07,'triangle',vol*1.3);
+    else if(k==='stone')snd(190+Math.random()*40,.04,'square',vol*.5);
+    else snd(85+Math.random()*15,.07,'triangle',vol*1.2);
+  }
+  if(k==='water'){
+    const wl=waterAt(p.x,p.z);
+    const sx=p.x+Math.cos(P.g.rotation.y)*(leg?.16:-.16),sz=p.z-Math.sin(P.g.rotation.y)*(leg?.16:-.16);
+    const big=r>.45||v>6.2;
+    if(typeof RIP!=='undefined'&&RIP.pool){
+      const rr=RIP.pool[RIP.i++%RIP.pool.length];
+      if(rr){rr.t=0;rr.dur=big?.86:.66;rr.big=big?1.9:1.2;rr.m.position.set(sx,wl+.013,sz);rr.m.visible=true;rr.m.material.opacity=big?.55:.42;}
+    }
+    spark(new V(sx,wl+.05,sz),0xe8f1f4,big?5:3,.04);
+  }else if(r>.55&&k!=='stone'&&P.grounded){
+    spark(new V(p.x,p.y+.05,p.z),k==='wood'?0xc9b58c:0xb8a98a,3,.03);
+  }
+}
+
+// ---------- 6. player update wrapper: crouch speed, guard state, real speed ----------
+const updMv=update;
+update=function(dt,raw,stick){
+  const p=P.g.position;
+  const active=playing&&!ENC.on&&!barberOpen&&!view8;
+  let gp=null;try{gp=[...gamepads()].find(x=>x)}catch(e){}
+  if(gp&&gp.buttons){
+    const b=gp.buttons,c10=!!(b[10]&&b[10].pressed),g9=!!(b[9]&&b[9].pressed);
+    if(c10&&!MV.pad10)toggleCrouch();
+    if(g9&&!MV.pad9)MV.guardPress=true;
+    MV.pad10=c10;MV.pad9=g9;MV.guardPad=g9;
+  }else{MV.guardPad=false;MV.pad10=false;MV.pad9=false;}
+  // guard state: only a fresh press opens the short perfect-deflect window; holding through a break,
+  // a jump or a dodge gives a normal block instead of a free deflect
+  if(MV.broken>0)MV.broken=Math.max(0,MV.broken-dt);
+  const wantG=active&&(MV.guardKey||MV.guardPad)&&!sit&&!held&&!talk&&MV.broken<=0&&P.hp>0&&wp!==W[0]&&P.grounded&&P.dodge<=0;
+  if(wantG){
+    if(!P.blade.visible){P.blade.visible=true;whoosh();}
+    if(!MV.guard){MV.guard=true;MV.guardAge=MV.guardPress?0:9;MV.guardPress=false;snd(250,.08,'triangle',.07,170);}
+  }else if(MV.guard){MV.guard=false;MV.guardPress=false;}
+  if(MV.crouch&&(held||talk||sit))MV.crouch=false; // carrying or talking cancels crouch so it can never get stuck
+  MV.guardAge+=dt;
+  if(MV.guardAge>3)MV.guardAge=3;
+  if(MV.riposte>0)MV.riposte=Math.max(0,MV.riposte-dt);
+  // leaving the ground or rolling cancels crouch
+  if(MV.crouch&&(P.vy>.35||P.dodge>0))MV.crouch=false;
+  if(!MV.crouch&&MV.crouchT>.5&&!canStand()){MV.crouch=true;say('Not enough room to stand',1.2);}
+  MV.crouchT+=(clamp((MV.crouch&&P.grounded?1:0)-MV.crouchT,-dt/.16,dt/.16));
+  MV.guardT+=(clamp((MV.guard?1:0)-MV.guardT,-dt/.13,dt/.13));
+  // slow states do not sprint: hide Shift from the base controller
+  const slow=MV.crouchT>.25||MV.guardT>.25||MV.guard;
+  const wasShiftL=K.ShiftLeft,wasShiftR=K.ShiftRight;
+  let st=stick;
+  if(slow){K.ShiftLeft=K.ShiftRight=false;st={x:stick?stick.x||0:0,y:stick?stick.y||0:0,run:false};}
+  const bx=p.x,bz=p.z;MV.kbX=0;MV.kbZ=0;
+  try{updMv(dt,raw,st)}finally{K.ShiftLeft=wasShiftL;K.ShiftRight=wasShiftR;}
+  // block recoil (written by mxBlock during the base update) is not player motion: keep it out of speed and gait
+  const kx=MV.kbX,kz=MV.kbZ;MV.kbX=0;MV.kbZ=0;
+  let dx=p.x-bx-kx,dz=p.z-bz-kz,dist=Math.hypot(dx,dz);
+  // scale own displacement to the current state without touching the base collision path
+  if(active&&P.atk<=0&&P.dodge<=0&&!ENC.block&&dist>.00001){
+    const ct=MV.crouchT,gt=MV.guardT;
+    let maxV=9.6;
+    if(ct>.001)maxV=Math.min(maxV,9.6+(2.35-9.6)*ct);
+    if(gt>.001)maxV=Math.min(maxV,9.6+(3.05-9.6)*gt);
+    const lim=maxV*dt;
+    if(dist>lim){
+      const k=lim/dist;dx*=k;dz*=k;
+      const nx=bx+dx+kx,nz=bz+dz+kz;
+      if(!blocked(nx,nz,P.y)){p.x=nx;p.z=nz;}else{p.x=bx+dx;p.z=bz+dz;}
+    }
+    dist=Math.hypot(dx,dz);
+    if(slow&&dt>0){P.vx=dx/dt;P.vz=dz/dt;}
+  }
+  MV.realV=dt>0?dist/dt:0;
+  P.speed=MV.realV;
+  MV.state=(P.grounded===false||P.dodge>0)?'AIR':MV.crouchT>.5?(MV.realV>.2?'CROUCH WALK':'CROUCH'):P.atk>0?'ATTACK':MV.realV>.2?(MV.realV>6.2?'RUN':'WALK'):'IDLE';
+};
+
+// ---------- 7. camera: low crouch eye line and gentle gait bob ----------
+const viewMv=view;
+view=function(t,raw){
+  const cine=ENC.on&&(ENC.phase==='intro'||ENC.phase==='victory'||ENC.phase==='defeat');
+  const ct=MV.crouchT,fp=zoom<.6;
+  if(!cine&&!barberOpen&&!view8&&ct>0)t.y-=ct*(fp?.42:.5);
+  viewMv(t,raw);
+  if(cine||barberOpen||view8)return;
+  const r=clamp(MV.runW,0,1),mv=MV.movW;
+  const amp=lerp(lerp(.02,.05,r),.01,ct)*mv*clamp(MV.realV/4.8,0,1.35);
+  cam.position.y+=-Math.cos(MV.phase*2)*amp;
+  const sw=Math.sin(MV.phase)*.012*mv*(1-ct*.6);
+  cam.position.x+=Math.cos(cy)*sw;cam.position.z-=Math.sin(cy)*sw;
+};
+
+// ---------- 8. procedural foot IK pose layer (runs after every other pose pass) ----------
+function solveArm(arm,elbow,target,blend){
+  const sa=_v, sb=_v2;
+  sa.copy(target).sub(arm.position);
+  let d=sa.length();if(d<1e-5){sa.set(0,-1,0);d=.001;}
+  const dd=clamp(d,.16,.595);sa.multiplyScalar(1/d);
+  const cosE=clamp((dd*dd-.09-.0961)/(2*.3*.31),-1,1);
+  const e=-Math.acos(cosE);
+  sb.set(0,-.3-.31*Math.cos(e),-.31*Math.sin(e)).normalize();
+  _q.setFromUnitVectors(sb,sa);
+  if(blend>=.999)arm.quaternion.copy(_q);else arm.quaternion.slerp(_q,clamp(blend,0,1));
+  elbow.rotation.x=lerp(elbow.rotation.x,e,clamp(blend,0,1));
+}
+function solveLeg(leg,knee,bp,bq,tx,ty,tz,blend,side){
+  // target from character space into body space
+  const px=tx-bp.x,py=ty-bp.y,pz=tz-bp.z;
+  _q3.copy(bq).invert();
+  _v.set(px,py,pz).applyQuaternion(_q3);
+  const dy=_v.y-leg.position.y,dz=_v.z;
+  const d=clamp(Math.sqrt(dy*dy+dz*dz),.2,.992);
+  const phi=Math.atan2(dz,-dy);
+  const hipA=Math.acos(clamp(d,-1,1));
+  const bend=Math.PI-Math.acos(clamp(1-2*d*d,-1,1));
+  leg.rotation.x=lerp(leg.rotation.x,-(phi+hipA),blend);
+  leg.rotation.y=lerp(leg.rotation.y,0,blend);
+  // wider foot stance in crouch: thighs lean outward and knees follow, so the lowered body stays balanced
+  leg.rotation.z=lerp(leg.rotation.z,side*(.02+.13*clamp(MV.crouchT,0,1)),blend);
+  knee.rotation.x=lerp(knee.rotation.x,bend,blend);
+}
+function gripHands(rightFree,gw,gt,c){
+  const B=P.body;
+  if(rightFree){
+    // two-handed ready (guard weight 0) to raised guard (weight 1), body-space targets
+    const rx=lerp(.0,-.02,gt),ry=lerp(1.07,1.14,gt)-c*.08,rz=lerp(.26,.28,gt);
+    _h.set(rx,ry,rz);
+    _dir.set(lerp(.26,-.22,gt),lerp(.66,.88,gt),lerp(.70,.42,gt)).normalize();
+    solveArm(P.arms[1],P.elbows[1],_h,gw);
+    // orient the sword socket so the blade points along _dir in body space
+    _q.copy(P.arms[1].quaternion);
+    _q2.setFromAxisAngle(_axX,P.elbows[1].rotation.x);
+    _q.multiply(_q2);
+    _q2.setFromUnitVectors(_axZ,_dir);
+    _q3.copy(_q).invert().multiply(_q2);
+    P.sockets.hand.quaternion.slerp(_q3,Math.min(1,gw*1.2));
+    MV.sockDirty=true;
+    const gl=wp===W[4]?.15:wp===W[2]?.11:.09;
+    _h.set(rx-_dir.x*gl,ry-_dir.y*gl,rz-_dir.z*gl);
+    solveArm(P.arms[0],P.elbows[0],_h,gw);
+  }else{
+    if(MV.sockDirty){
+      P.sockets.hand.quaternion.slerp(_idQ,Math.min(1,gw*1.3+ .08));
+      if(P.sockets.hand.quaternion.angleTo(_idQ)<.02){P.sockets.hand.quaternion.identity();MV.sockDirty=false;}
+    }
+    // attacking, charging or parrying: the right arm belongs to the swing; the left hand follows the real hilt
+    P.g.updateMatrixWorld(true);
+    const gl=wp===W[4]?.15:wp===W[2]?.11:.09;
+    _h.set(0,0,-gl);P.blade.localToWorld(_h);
+    B.updateWorldMatrix(true,false);
+    _h2.copy(_h);B.worldToLocal(_h2);
+    solveArm(P.arms[0],P.elbows[0],_h2,gw);
+  }
+}
+function playerPoseLayer(dt,now){
+  if(!P.body||P.state==='dead')return;
+  const p=P.g.position;
+  if(!MV.init){MV.lx=p.x;MV.lz=p.z;MV.lyaw=P.g.rotation.y;MV.init=true;}
+  let ddx=p.x-MV.lx,ddz=p.z-MV.lz,dist=Math.hypot(ddx,ddz);
+  MV.lx=p.x;MV.lz=p.z;if(dist>1.5)dist=0;
+  if(P.glb){
+    // a drop-in GLB keeps its own rig and clips: footsteps, camera crouch and speed state still work from real distance
+    const spd=dt>0?dist/dt:0;MV.realV=spd;P.speed=spd;
+    const c=clamp(MV.crouchT,0,1),rr=clamp((spd-5.2)/2.6,0,1);
+    if(dist>.002&&spd>.2&&P.grounded&&P.atk<=0&&P.dodge<=0&&!sit&&!held&&!barberOpen&&!ENC.on){
+      MV.glbStep=(MV.glbStep||0)+dist;const len=lerp(lerp(1.7,2.7,rr),1.15,c);
+      if(MV.glbStep>len){MV.glbStep=0;MV.glbLeg=MV.glbLeg?0:1;footfall(MV.glbLeg,spd,rr,c);}
+    }else if(spd<=.2)MV.glbStep=0;
+    return;
+  }
+  const inv=dt>0?1/dt:0;
+  const prevVx=MV.velx,prevVz=MV.velz;
+  MV.velx=ddx*inv;MV.velz=ddz*inv;
+  let dyaw=P.g.rotation.y-MV.lyaw;dyaw=Math.atan2(Math.sin(dyaw),Math.cos(dyaw));MV.lyaw=P.g.rotation.y;
+  MV.turnV=lerp(MV.turnV,clamp(dyaw*inv,-6,6),1-Math.exp(-9*dt));
+  const encCam=ENC.on&&(ENC.phase==='intro'||ENC.phase==='victory'||ENC.phase==='defeat');
+  const blockPose=sit||barberOpen||view8||held||encCam||P.hp<=0;
+  const free=!blockPose&&P.grounded&&P.atk<=0&&charge<=0&&P.dodge<=0;
+  MV.poseW=lerp(MV.poseW,free?1:0,1-Math.exp(-18*dt));
+  const bladeOn=!!(P.blade&&P.blade.visible&&wp!==W[0]);
+  const gTarget=bladeOn&&!blockPose&&P.grounded&&P.dodge<=0?1:0;
+  MV.gripW=lerp(MV.gripW,gTarget,1-Math.exp(-14*dt));
+  if(MV.sockDirty&&(!bladeOn||gTarget<.5)){P.sockets.hand.quaternion.slerp(_idQ,Math.min(1,dt*18+.1));if(P.sockets.hand.quaternion.angleTo(_idQ)<.02){P.sockets.hand.quaternion.identity();MV.sockDirty=false;}}
+  const c=clamp(MV.crouchT,0,1);
+  const spd=MV.realV;
+  MV.movW=lerp(MV.movW,(spd>.32&&P.grounded&&!blockPose)?1:0,1-Math.exp(-10*dt));
+  let runT=clamp((spd-5.2)/2.6,0,1);if(P.grounded===false)runT=0;
+  MV.runW=lerp(MV.runW,runT*(1-c),1-Math.exp(-9*dt));
+  const r=clamp(MV.runW,0,1),w=clamp(1-c-r,0,1),mv=clamp(MV.movW,0,1);
+  const stance=lerp(lerp(.58,.30,r),.66,c);
+  const stepA=lerp(lerp(.385,.40,r),.26,c),cycle=2*stepA/stance;
+  const prevMov=MV.prevMovW;MV.prevMovW=mv;
+  // distance-driven gait so planted feet never skate; contact events fire real footsteps
+  const contacts=[];
+  if(free&&dist>.002&&spd>.15){
+    const raw=MV.phase+Math.min(dist,.6)/cycle*TAU;
+    const a0=Math.floor(MV.phase/Math.PI),b0=Math.floor(raw/Math.PI);
+    for(let k=a0+1;k<=b0&&contacts.length<2;k++)contacts.push(k%2===0?0:1);
+    MV.phase=raw%TAU;
+    if(mv>.3&&prevMov<=.3)contacts.push(0);
+  }else if(MV.movW<.06)MV.phase=0;
+  for(const leg of contacts)footfall(leg,spd,r,c);
+
+  if(MV.poseW>.005){
+    const B=P.body;
+    const b0x=B.position.x,b0y=B.position.y,r0x=B.rotation.x,r0y=B.rotation.y,r0z=B.rotation.z;
+    const bw=clamp(MV.poseW,0,1);
+    const gSway=-Math.sin(MV.phase)*lerp(lerp(.016,.03,r),.028,c)*mv;
+    const hipDrop=.028+c*.392+(1-c)*mv*lerp(.077,.082,r);
+    const bob=Math.abs(Math.sin(MV.phase))*lerp(lerp(.02,.05,r),.008,c)*mv;
+    const lean=.035+c*.34+lerp(0,.015,mv)+r*mv*.19+(demon&&!sit?.06:0)+clamp((MV.velx*prevVx+MV.velz*prevVz)*.0006,0,.025);
+    const twist=Math.sin(MV.phase)*lerp(lerp(.05,.10,r),.022,c)*mv*(bladeOn?.6:1)+clamp(MV.turnV*.035,-.12,.12);
+    const roll=-gSway*1.25+clamp(-MV.turnV*.03,-.10,.10);
+    const tx=lerp(b0x,gSway,bw),ty=lerp(b0y,-hipDrop+bob,bw),rx=lerp(r0x,lean,bw),ry=lerp(r0y,twist,bw),rz=lerp(r0z,roll,bw);
+    B.position.set(tx,ty,0);B.rotation.set(rx,ry,rz);
+    const bq=_q2.setFromEuler(B.rotation);
+    // foot targets in character space (slope-aware)
+    const half=stance*cycle/2,liftH=lerp(lerp(.075,.235,r),.04,c),width=lerp(lerp(.10,.085,r),.15,c);
+    const sinY=Math.sin(P.g.rotation.y),cosY=Math.cos(P.g.rotation.y),baseFl=floor(p.x,p.z),onObj=P.y-baseFl>.2;
+    for(let leg=0;leg<2;leg++){
+      const side=leg?1:-1;
+      const ph=((MV.phase/TAU)+(leg?.5:0))%1;
+      let z,lift=0;
+      if(ph<stance){z=half*(1-2*ph/stance);}
+      else{const u=(ph-stance)/(1-stance),e=u*u*(3-2*u);z=-half+2*half*e;lift=Math.sin(Math.PI*Math.pow(u,.88))*liftH;}
+      let fx=side*(.115+(width-.115)*Math.max(mv,c));
+      let fz=lerp(leg?-.035:.055,z+(leg?-.015:.015),mv);
+      let fy=lift*mv;
+      if(!onObj){
+        const wx=p.x+fx*cosY+fz*sinY,wz=p.z-fx*sinY+fz*cosY;
+        fy+=clamp(floor(wx,wz)-p.y,-.26,.26);
+      }
+      solveLeg(P.legs[leg],P.knees[leg],B.position,bq,fx,fy,fz,bw,side);
+    }
+    const hd=P.sockets.head.parent;
+    hd.rotation.x=lerp(hd.rotation.x,-lean*.55+.02*c+Math.sin(MV.phase*2)*.018*mv*r,bw);
+    hd.rotation.y=lerp(hd.rotation.y,clamp(MV.turnV*.07,-.22,.22),bw);
+    P.sockets.back.rotation.x=lerp(P.sockets.back.rotation.x,clamp(spd*.028,0,.25)+Math.sin(MV.phase*2)*.03*mv,bw);
+    P.sockets.back.rotation.z=lerp(P.sockets.back.rotation.z,-clamp(MV.turnV*.05,-.14,.14)-Math.sin(MV.phase)*.04*mv,bw);
+    // free arms when no blade is drawn
+    if(!bladeOn&&P.atk<=0&&charge<=0&&P.parry<=0){
+      const asw=Math.sin(MV.phase),sw=lerp(lerp(.42,.85,r),.16,c)*mv;
+      const idleL=Math.sin(now*.0017)*.018,idleR=Math.sin(now*.0017+.7)*.018;
+      const el=lerp(lerp(.24,1.18,r),.62,c);
+      const AL=P.arms[0],AR=P.arms[1],EL=P.elbows[0],ER=P.elbows[1];
+      AL.rotation.x=lerp(AL.rotation.x,asw*sw+idleL-.04*(1-mv),bw);AL.rotation.y=lerp(AL.rotation.y,0,bw);AL.rotation.z=lerp(AL.rotation.z,-lerp(.13,.17,c),bw);
+      AR.rotation.x=lerp(AR.rotation.x,-asw*sw+idleR+.04*(1-mv),bw);AR.rotation.y=lerp(AR.rotation.y,0,bw);AR.rotation.z=lerp(AR.rotation.z,lerp(.13,.17,c),bw);
+      EL.rotation.x=lerp(EL.rotation.x,-el*(.55+.45*(1+asw)/2),bw);
+      ER.rotation.x=lerp(ER.rotation.x,-el*(.55+.45*(1-asw)/2),bw);
+    }
+  }
+  // two-handed grip: ready / guard when standing, hilt-follow during swings, charges and parries
+  if(MV.gripW>.02&&bladeOn){
+    const gw=clamp(MV.gripW,0,1);
+    const rightFree=!(P.atk>0||charge>0||P.parry>0);
+    gripHands(rightFree,gw,clamp(MV.guardT,0,1),c);
+  }
+}
+const animMv=animate;
+animate=function(dt,now){
+  animMv(dt,now);
+  if(!playing)return;
+  try{playerPoseLayer(dt,now)}catch(err){if(!MV.err){MV.err=1;MV.errMsg=String(err&&err.stack||err);console.warn('[mv] pose layer',err)}}
+};
+
+// ---------- 9. HUD hints ----------
+const hudMv=hud;
+hud=function(){
+  hudMv();
+  const k=$('keys');
+  if(k&&k.textContent.indexOf('[Ctrl] Crouch')<0)k.textContent+='\n[Ctrl] Crouch  [K] Guard';
+};
+
+// ---------- 10. villager routines: waypoints, obstacles, grounded and return after panic ----------
+const ROUTES={
+  'Rice Farmer':[[-6,14],[-2.5,17.6],[.1,13.6],[-4.2,11.6]],
+  'Traveling Merchant':[[3,-12],[4.6,-9],[2.6,-5.4],[.9,-9]],
+  'Wandering Monk':[[-2,-36],[-1.2,-43.5],[1.3,-44.5],[1.3,-36.5]],
+  'Blacksmith':[[-19,-13.4],[-20.6,-13.4]],
+  'Tea House Server':[[8,16.5],[5.2,15.4],[4.3,12.6],[5.8,16.3]],
+  'Town Watchman':[[2.8,-22],[1.25,-29],[1.25,-38],[-1.25,-38],[-1.25,-28]],
+  'Woodcutter':[[-15,4],[-12,2.3],[-9,1.3],[-12,.5],[-15.2,2.5]],
+  'Shrine Caretaker':[[4,-46],[1.2,-47.2],[-1.6,-45.6],[1,-44]],
+  'Errand Child':[[-2.5,7],[1.4,6.2],[3.4,9.2],[-1.2,10]]
+};
+let routesReady=false;
+function initRoutes(){
+  if(routesReady)return;routesReady=true;
+  for(const a of civs){
+    const hx=a.g.position.x,hz=a.g.position.z;
+    const pts=ROUTES[a.name]||[[hx,hz],[hx+1.6,hz+1.3],[hx-1.2,hz+1.9],[hx-1.5,hz-.7]];
+    a.mvRoute=pts.map(([x,z])=>{
+      let bx=x,bz=z;
+      const bad=(px,pz)=>{const wl=waterAt(px,pz);return blocked(px,pz,0)||(wl!==null&&floor(px,pz)<wl+.05)||(Math.abs(px)<2.7&&Math.abs(pz-25)<4.6)};
+      if(bad(bx,bz)){
+        let ok=false;
+        for(let rr=.8;rr<=3.4&&!ok;rr+=.7)for(let k=0;k<8&&!ok;k++){const a2=k/8*TAU,nx=x+Math.cos(a2)*rr,nz=z+Math.sin(a2)*rr;if(!bad(nx,nz)){bx=nx;bz=nz;ok=true}}
+      }
+      return [bx,bz];
+    });
+    a.mvI=1;a.mvWait=.4+R()*1.2;a.mvStuck=0;a.mvT=0;a.mvFace=a.g.rotation.y;
+  }
+}
+function npcTick(dt,now){
+  if(!dt)return;if(!routesReady)initRoutes();
+  const p=P.g.position;
+  for(const a of civs){
+    if(a.state==='dead'||a.glb)continue;
+    const ap=a.g.position;
+    const scare=dist(a)<(panic>0?14:P.blade.visible?6:0);
+    if(scare){a.mvStuck=0;a.mvWait=Math.min(a.mvWait,.4);continue;}
+    if(a.squat){a.mvStuck=0;continue;} // the base village pass seats squatters at floor-.55 while they rest
+    const rt=a.mvRoute;if(!rt||!rt.length)continue;
+    const faceTo=()=>{a.g.rotation.y+=Math.atan2(Math.sin(a.mvFace-a.g.rotation.y),Math.cos(a.mvFace-a.g.rotation.y))*Math.min(1,dt*3.2)};
+    if(a.mvWait>0){
+      a.mvWait-=dt;step(a,0,dt);faceTo();
+      if(a.sweep){const s=Math.sin(now*.0028);a.body.rotation.y=s*.16;a.arm.rotation.x=-.72+s*.1;a.arm.rotation.z=.2+s*.5;}
+      continue;
+    }
+    const wp=rt[a.mvI%rt.length],tx=wp[0],tz=wp[1];
+    const dx=tx-ap.x,dz=tz-ap.z,d=Math.hypot(dx,dz);
+    a.mvT+=dt;
+    if(d<.32||a.mvT>7.5){
+      a.mvI++;a.mvT=0;a.mvStuck=0;
+      a.mvWait=(a.name==='Errand Child'?.3:.9)+R()*1.7;
+      a.mvFace=a.name==='Blacksmith'||a.name==='Shrine Caretaker'||a.name==='Roadside Fisherman'?a.mvFace+ (R()<.5?1.1:-1.1):a.g.rotation.y+(R()-.5)*1.8;
+      continue;
+    }
+    let ux=dx/d,uz=dz/d,moved=false;const gy=floor(ap.x,ap.z);
+    const speed=a.name==='Errand Child'?1.85:a.name==='Town Watchman'?1.35:a.name==='Tea House Server'?1.25:1.02;
+    for(const off of[0,.55,-.55,1.05,-1.05,1.6,-1.6]){
+      const c2=Math.cos(off),s2=Math.sin(off),nx=ux*c2-uz*s2,nz=ux*s2+uz*c2;
+      if(!blocked(ap.x+nx*.62,ap.z+nz*.62,gy)&&!blocked(ap.x+nx*.24,ap.z+nz*.24,gy)){
+        goTo(a,ap.x+nx*Math.min(d,.8),ap.z+nz*Math.min(d,.8),speed,dt);moved=true;break;
+      }
+    }
+    if(!moved){a.mvStuck+=dt;if(a.mvStuck>.65){a.mvI++;a.mvStuck=0;a.mvT=0;}}
+  }
+}
+const villMv=village;
+village=function(dt,now){
+  const saved=[];
+  for(const a of civs)if(a.walkDir){saved.push([a,a.walkDir]);a.walkDir=0;}
+  try{villMv(dt,now);}finally{for(const [a,wd] of saved)a.walkDir=wd;}
+  npcTick(dt,now);
+};
+
+// ---------- 11. terrain-conforming roads and paths (removes flat-plane z-fighting with the ground) ----------
+(function fixRoads(){
+  let ggMesh=null;scene.traverse(o=>{if(!ggMesh&&o.isMesh&&o.geometry===gg)ggMesh=o;});
+  if(!ggMesh)return;
+  const gp=gg.attributes.position,size=180,n=141,step=size/(n-1),grid=new Float32Array(n*n);grid.fill(NaN);
+  for(let i=0;i<gp.count;i++){const x=gp.getX(i),z=gp.getZ(i);const ix=Math.round((x+size/2)/step),iz=Math.round((z+size/2)/step);if(ix>=0&&ix<n&&iz>=0&&iz<n)grid[iz*n+ix]=gp.getY(i);}
+  const gy=(x,z)=>{
+    const fx=(x+size/2)/step,fz=(z+size/2)/step;
+    if(fx<0||fz<0||fx>=n-1||fz>=n-1)return floor(x,z)-.03;
+    const ix=fx|0,iz=fz|0,ax=fx-ix,az=fz-iz,o=iz*n+ix;
+    const a=grid[o],b=grid[o+1],c=grid[o+n],d=grid[o+n+1];
+    if(a!==a||b!==b||c!==c||d!==d)return floor(x,z)-.03;
+    return (a*(1-ax)+b*ax)*(1-az)+(c*(1-ax)+d*ax)*az;
+  };
+  const oldM=[];
+  scene.traverse(o=>{
+    if(!o.isMesh||o.isInstancedMesh||!o.geometry||o.geometry.type!=='PlaneGeometry')return;
+    const m=o.material;if(!m)return;
+    const hex=m.color?m.color.getHex():0;
+    if(m===road||hex===0xb29a70)oldM.push(o);
+  });
+  if(!oldM.length)return;
+  // record the real road/path rectangles so footsteps follow the rebuilt geometry exactly
+  MV.roadRects.length=0;
+  for(const o of oldM){
+    const w0=(Math.abs(o.rotation.z)>.1)?o.geometry.parameters.height:o.geometry.parameters.width;
+    const d0=(Math.abs(o.rotation.z)>.1)?o.geometry.parameters.width:o.geometry.parameters.height;
+    MV.roadRects.push([o.position.x-w0/2,o.position.z-d0/2,o.position.x+w0/2,o.position.z+d0/2]);
+  }
+  const pathMat=mat(0xb29a70);
+  for(const m of [road,pathMat]){m.polygonOffset=true;m.polygonOffsetFactor=-2;m.polygonOffsetUnits=-2;m.needsUpdate=true;}
+  for(const o of oldM){
+    const cx=o.position.x,cz=o.position.z;
+    // original planes are created axis aligned (width/depth already in world order)
+    const w=(Math.abs(o.rotation.z)>.1)?o.geometry.parameters.height:o.geometry.parameters.width;
+    const d=(Math.abs(o.rotation.z)>.1)?o.geometry.parameters.width:o.geometry.parameters.height;
+    const isRoad=o.material===road;
+    const segX=Math.max(2,Math.ceil(w/.7)),segZ=Math.max(2,Math.ceil(d/.7));
+    const pos=[],uv=[],idx=[];
+    for(let j=0;j<=segZ;j++)for(let i=0;i<=segX;i++){
+      const x=cx-w/2+w*i/segX,z=cz-d/2+d*j/segZ;
+      let y;
+      const bridge=Math.abs(x)<2.75&&Math.abs(z-25)<4.45;
+      if(bridge)y=-4;
+      else y=gy(x,z)+(isRoad?.045:.04);
+      pos.push(x,y,z);
+      const alongX=w>=d;uv.push(alongX?j/segZ:i/segX,alongX?i/segX:j/segZ);
+    }
+    const row=segX+1;
+    for(let j=0;j<segZ;j++)for(let i=0;i<segX;i++){const a=j*row+i,b=a+1,c=a+row,dd=c+1;idx.push(a,c,b,b,c,dd);}
+    const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));g.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));g.setIndex(idx);g.computeVertexNormals();
+    const nm=new THREE.Mesh(g,o.material);nm.receiveShadow=true;nm.castShadow=false;nm.renderOrder=1;scene.add(nm);
+    o.visible=false;
+  }
+})();
+
+// ---------- 12. forest floor: grounded logs and fallen branches ----------
+(function litter(){
+  const lm=mat(0x4b3524),lm2=mat(0x37281b),mos=mat(0x3f5637);
+  const logs=[[-47,-39,.5,2.8],[49,-35,-.4,2.4],[-51,9,1.1,3.1],[55,23,.2,2.6],[29,53,1.4,2.2],[-29,55,-.8,2.9],[-69,3,.4,2.5],[73,17,1.0,2.4],[10,-70,.7,2.6],[41,-72,-.5,2.3],[-21,-85,1.2,2.7],[62,58,-.7,2.5]];
+  for(const [x,z,ry,len] of logs){
+    if(blocked(x,z,0)||waterAt(x,z)!==null||Math.abs(x)<5||Math.abs(z)<5)continue;
+    const y=floor(x,z);
+    const g=new THREE.Group();g.position.set(x,y+.15,z);g.rotation.y=ry;scene.add(g);
+    const tr=mesh(new THREE.CylinderGeometry(.14,.2,len,7),lm,0,0,0,g,0);tr.rotation.z=Math.PI/2;
+    for(const s of[-1,1]){const cap=mesh(new THREE.CircleGeometry(.185,7),lm2,s*len/2,0,0,g,0);cap.rotation.y=s*Math.PI/2;}
+    const br=mesh(new THREE.CylinderGeometry(.035,.055,.9,5),lm2,.3*len*.4,.22,.1,g,0);br.rotation.z=.8;
+    for(let k=0;k<3;k++){const m=mesh(new THREE.IcosahedronGeometry(.16,0),mos,(k-1)*len*.25,.14,.05,g,0);m.scale.set(1.3,.5,.9);}
+    const c=Math.cos(ry),s=Math.sin(ry);
+    for(const t of[-len*.28,0,len*.28])solid(x+t*c,z-t*s,.7,.7,.5);
+  }
+  for(let i=0;i<18;i++){
+    const a=i*2.399,r=40+((i*37)%30),x=Math.cos(a)*r,z=Math.sin(a)*r*.95;
+    if(blocked(x,z,0)||waterAt(x,z)!==null||Math.abs(x)<5||Math.abs(z)<5)continue;
+    const m=mesh(new THREE.CylinderGeometry(.025,.045,1.1+(i%4)*.35,5),lm2,x,floor(x,z)+.055,z,scene,0);
+    m.rotation.set(Math.PI/2-.08,a*1.7,.35);
+  }
+})();
+
+// optional debug handle used by automated checks (?debug=1); ships inert otherwise
+if(/[?&]debug\b/.test(location.search)){
+  window.__mv={MV,P,foes,civs,W,stam,K,floor,waterAt,foeAI,mxBlock,hit,blocked,stations,scene,THREE,gg,
+    get solidsN(){return solids.length},get state(){return MV.state},
+    pose:()=>({hipY:P.body.position.y,lean:P.body.rotation.x,twist:P.body.rotation.y,roll:P.body.rotation.z,
+      l0:P.legs[0].rotation.x,l1:P.legs[1].rotation.x,k0:P.knees[0].rotation.x,k1:P.knees[1].rotation.x,
+      a0:P.arms[0].rotation.x,a1:P.arms[1].rotation.x,head:P.sockets.head.parent.rotation.x,phase:MV.phase,speed:P.speed,crouch:MV.crouchT,guard:MV.guardT,run:MV.runW,grip:MV.gripW,poseW:MV.poseW}),
+    teleport:(x,z)=>{const y=floor(x,z);P.g.position.set(x,y,z);realPos.set(x,y,z);prevPos.copy(realPos);acc=0;P.y=y;P.vx=P.vz=0;P.vy=0;MV.lx=x;MV.lz=z;MV.velx=MV.velz=0;},
+    lookAt:(x,z)=>{const dx=x-P.g.position.x,dz=z-P.g.position.z;yaw=Math.atan2(-dx,-dz);cy=yaw;P.face=Math.atan2(dx,dz);P.g.rotation.y=P.face;},
+    surface:surfAt};
+}
+})();
+
 </script>
 </body>
 </html>
